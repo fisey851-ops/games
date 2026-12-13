@@ -8,10 +8,12 @@ const Account = (() => {
     taken: 'That nickname is already taken.', invalid: 'Use 3-16 characters: letters, numbers, spaces and _ . -',
     network: "Can't reach the server. Check your connection and try again.", server: 'The server had a problem. Try again in a moment.',
     badcode: "That code wasn't found. Check it and try again.",
-    nosetup: 'The server database is not set up yet (run backend/supabase.sql in Supabase).',
-    badkey: 'The server rejected the game key (check url and key in js/config.js).',
+    nosetup: 'The server is not set up yet (check the Google web app URL in js/config.js).',
+    badkey: 'The server rejected the game key (check js/config.js).',
+    noaccess: 'The Google web app is not public yet (deploy it with access: Anyone).',
+    busy: 'The server is busy. Try again in a moment.',
   };
-  const errText = e => (MSG[e] || MSG.server) + (Net.lastError && e !== 'invalid' && e !== 'taken' && e !== 'badcode' ? ' [' + Net.lastError + ']' : '');
+  const errText = e => (MSG[e] || MSG.server) + (Net.lastError && e !== 'invalid' && e !== 'taken' && e !== 'badcode' && e !== 'busy' ? ' [' + Net.lastError + ']' : '');
 
   // ---------- loading screen ----------
   function prog(f, msg) { $('lFill').style.width = Math.round(f * 100) + '%'; if (msg) $('lMsg').textContent = msg; }

@@ -15,7 +15,7 @@ A 3D low-poly highway driving game that runs in the browser. It uses Three.js, w
 - **Fairer collisions**: hitboxes match the real car sizes. A light side scrape just pushes you apart, a gentle tap from behind is a bump that matches speeds, and only hard hits crash.
 - **Path guide**: a ribbon on the road shows your car's width. It turns amber when something is within about 34 m and red within about 14 m, so you can see whether you fit through a gap. Choose cockpit-only, always or off in settings. Fender ridges on the hood and blind-spot lamps in the mirrors help too.
 - **Scenery**: a railway on the left with catenary masts and a low-poly passenger train that passes now and then (either direction, lit up at night), and an opposite carriageway on the right behind a median barrier with oncoming traffic and headlights
-- **Accounts and leaderboard**: a loading screen, then pick a unique nickname and get an auto-generated login code (like a password) to log in from any computer or browser. Coins, cars and colours are saved to your account, and there are leaderboards for best score and most coins in a run, showing the car each record was set in. Needs a free Supabase database, see `backend/SETUP.md`. Until it is configured the game runs in a local demo mode.
+- **Accounts and leaderboard**: a loading screen, then pick a unique nickname and get an auto-generated login code (like a password) to log in from any computer or browser. Coins, cars and colours are saved to your account, and there are leaderboards for best score and most coins in a run, showing the car each record was set in. Stored in a Google Sheet through a free Google Apps Script, see `backend/GOOGLE-SETUP.md`. Until it is configured the game runs in a local demo mode.
 - **Coins** to pick up (saved in the browser)
 - **Garage**: 5 drivable cars with stats, unlocked with coins, with colour choices
 - **Main menu**, pause menu, game-over screen, how-to-play
@@ -53,9 +53,9 @@ js/world.js               road chunks, terrain, scenery, sky, day/night, weather
 js/audio.js               engine, wind, rain, SFX and music
 js/game.js                game loop, player, traffic, coins, cameras, UI wiring
 js/account.js             loading screen, sign-up / login code, leaderboard screen, cloud save
-js/net.js                 server calls (Supabase) with a local demo fallback
-js/config.js              your Supabase URL and public key go here
-backend/supabase.sql      database tables and functions (run once)
+js/net.js                 server calls (Google Apps Script) with a local demo fallback
+js/config.js              your Google Apps Script web app URL goes here
+backend/google-apps-script.gs  the server: paste into Apps Script of a Google Sheet
 backend/SETUP.md          how to put the game online
 js/lib/three.min.js       Three.js r149
 classic/                  the original 2D version (open classic/index.html)

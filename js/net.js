@@ -1,42 +1,58 @@
 /* Network layer: accounts, cloud save and leaderboard.
- * cloud mode  -> calls the Supabase functions from backend/supabase.sql
+ * google mode -> calls the Google Apps Script web app from backend/google-apps-script.gs (data lives in a Google Sheet)
+ * supabase    -> old backend, only used while js/config.js has no Google URL yet (kept for the switch-over)
  * local mode  -> same API stored in this browser only (used when js/config.js is empty, so the game still works)
  * Every call resolves to an object with ok:true/false (error: 'network' | 'taken' | 'invalid' | 'badcode' | ...); never throws. */
 const Net = (() => {
   const cfg = window.LPH_CONFIG || {};
-  const cloud = !!(cfg.url && cfg.key);
+  const GAS = String(cfg.google || '').trim();
+  const backend = /^https:\/\/script\.google(usercontent)?\.com\//.test(GAS) ? 'google' : (cfg.url && cfg.key) ? 'supabase' : 'local';
+  const cloud = backend !== 'local';
   const K_SESS = 'lph_account', K_PEND = 'lph_pending', K_DB = 'lph_localdb';
   const jget = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   const jset = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignore */ } };
   const CARS = ['car', 'taxi', 'pickup', 'sports', 'police'];
   const NICK_RE = /^[A-Za-z0-9_. -]{3,16}$/;
   const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  let lastErr = '';   // technical detail of the last failure, shown under the error message
+  const fail = (fn, msg, error) => { lastErr = msg; console.warn('[Net] ' + fn + ' failed -> ' + msg); return { ok: false, error }; };
 
-  // New Supabase keys (sb_publishable_...) are not JWTs: they must go only in the apikey header. Sending one as
-  // "Authorization: Bearer" makes every call fail with 401, so the Bearer header is only added for legacy eyJ... keys.
+  // Google Apps Script: one POST with {fn, args}. text/plain keeps it a "simple" request (no CORS preflight);
+  // Google answers with a redirect to script.googleusercontent.com, which fetch follows automatically.
+  async function google(fn, args, keepalive) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 15000);
+    try {
+      const r = await fetch(GAS, { method: 'POST', redirect: 'follow', keepalive: !!keepalive, signal: ctl.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn, args }) });
+      const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { /* not json */ }
+      if (!r.ok) return fail(fn, 'HTTP ' + r.status, r.status === 404 ? 'nosetup' : 'server');
+      if (!j || typeof j !== 'object') return fail(fn, 'not JSON: ' + txt.replace(/\s+/g, ' ').slice(0, 80), /<html|<!doctype/i.test(txt) ? 'noaccess' : 'server');
+      if (!j.ok && (j.error === 'server' || j.error === 'busy')) lastErr = 'Google: ' + j.error; else lastErr = '';
+      return j;
+    } catch (e) { return fail(fn, String(e && e.message || e), 'network'); }
+    finally { clearTimeout(t); }
+  }
+
+  // Old Supabase backend (only until the Google URL is set). New sb_publishable_ keys go only in the apikey header.
   const KEY = String(cfg.key || '').trim(), URL_ = String(cfg.url || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
   const HEAD = { apikey: KEY, 'Content-Type': 'application/json' };
   if (/^eyJ/.test(KEY)) HEAD.Authorization = 'Bearer ' + KEY;
-  let lastErr = '';   // technical detail of the last failure, shown under the error message
-
-  async function rpc(fn, args, keepalive) {
+  async function supabase(fn, args, keepalive) {
     const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
     try {
       const r = await fetch(URL_ + '/rest/v1/rpc/' + fn, { method: 'POST', keepalive: !!keepalive, signal: ctl.signal, headers: HEAD, body: JSON.stringify(args) });
       const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) { /* not json */ }
       if (!r.ok) {
         const code = j && j.code || '', m = j && (j.message || j.msg || j.error) || txt.slice(0, 120);
-        lastErr = 'HTTP ' + r.status + (code ? ' ' + code : '') + (m ? ': ' + m : '');
-        console.warn('[Net] ' + fn + ' failed -> ' + lastErr);
-        if (r.status === 404 || code === 'PGRST202' || code === '42883') return { ok: false, error: 'nosetup' };
-        if (r.status === 401 || r.status === 403) return { ok: false, error: 'badkey' };
-        return { ok: false, error: 'server' };
+        const msg = 'HTTP ' + r.status + (code ? ' ' + code : '') + (m ? ': ' + m : '');
+        if (r.status === 404 || code === 'PGRST202' || code === '42883') return fail(fn, msg, 'nosetup');
+        return fail(fn, msg, r.status === 401 || r.status === 403 ? 'badkey' : 'server');
       }
       lastErr = '';
       return j && typeof j === 'object' ? j : { ok: false, error: 'server' };
-    } catch (e) { lastErr = String(e && e.message || e); console.warn('[Net] ' + fn + ' network error -> ' + lastErr); return { ok: false, error: 'network' }; }
+    } catch (e) { return fail(fn, String(e && e.message || e), 'network'); }
     finally { clearTimeout(t); }
   }
+  const rpc = (fn, args, keepalive) => backend === 'google' ? google(fn, args, keepalive) : supabase(fn, args, keepalive);
 
   // ----- local demo backend (same behaviour as the SQL functions) -----
   const db = () => jget(K_DB, { players: [] });
@@ -79,7 +95,7 @@ const Net = (() => {
   }
 
   return {
-    mode: cloud ? 'cloud' : 'local', get lastError() { return lastErr; }, NICK_RE, normCode, getSession, setSession, clearSession,
+    mode: cloud ? 'cloud' : 'local', backend, get lastError() { return lastErr; }, NICK_RE, normCode, getSession, setSession, clearSession,
     ping: async () => cloud ? (await rpc('leaderboard', { p_kind: 'score', p_limit: 1 })).ok : true,
     createAccount: nick => call('create_account', { p_nick: nick }),
     login: code => call('login', { p_code: code }),
